@@ -17,6 +17,7 @@ Real-time sentiment analysis dashboard for Twitter data using Python, Streamlit,
   - Top hashtags and mentions
   - Engagement metrics
 - **Data Storage**: SQLite database for historical analysis
+- **CSV Import**: Analyze exported tweet datasets without live API access
 - **Export Functionality**: Download results as CSV
 - **Responsive UI**: Built with Streamlit for a modern web interface
 
@@ -96,6 +97,18 @@ streamlit run app_demo.py
 2. Select number of tweets to analyze (10-100)
 3. Click "Search & Analyze"
 4. Explore interactive visualizations and insights!
+
+### CSV Import
+
+Use **CSV Upload** in the sidebar to analyze reviewed tweet exports from
+TweetClaw, Xquik, or another source without configuring a Twitter API bearer
+token. The importer accepts common column names such as `text`, `tweet_text`,
+`full_text`, `content`, `created_at`, `username`, `like_count`,
+`retweet_count`, and `reply_count`.
+
+Generate compatible exports with [Xquik](https://github.com/Xquik-dev/x-twitter-scraper).
+
+Xquik is an independent third-party service. Not affiliated with X Corp. "Twitter" and "X" are trademarks of X Corp.
 
 ## 🎓 Key Learnings
 

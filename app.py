@@ -14,6 +14,7 @@ import matplotlib.pyplot as plt
 from twitter_api import get_twitter_client
 from sentiment_analyzer import SentimentAnalyzer
 from database import TweetDatabase
+from csv_import import normalize_tweet_csv
 from utils import (
     get_top_hashtags, 
     get_top_mentions, 
@@ -50,17 +51,23 @@ if 'tweets_df' not in st.session_state:
     st.session_state.tweets_df = pd.DataFrame()
 if 'analysis_done' not in st.session_state:
     st.session_state.analysis_done = False
+if 'source_label' not in st.session_state:
+    st.session_state.source_label = "twitter-search"
 
 # Initialize components
 @st.cache_resource
 def init_components():
     """Initialize all components (cached for performance)"""
-    twitter_client = get_twitter_client()
     sentiment_analyzer = SentimentAnalyzer()
     database = TweetDatabase()
-    return twitter_client, sentiment_analyzer, database
+    return sentiment_analyzer, database
 
-twitter_client, sentiment_analyzer, database = init_components()
+@st.cache_resource
+def init_twitter_client():
+    """Initialize Twitter API client only when live search is selected"""
+    return get_twitter_client()
+
+sentiment_analyzer, database = init_components()
 
 # Title and description
 st.title("🐦 Real-Time Twitter Sentiment Dashboard")
@@ -69,26 +76,51 @@ st.markdown("Analyze sentiment, trends, and engagement from Twitter in real-time
 # Sidebar for search and filters
 with st.sidebar:
     st.header("⚙️ Search Settings")
-    
-    # Search query input
-    search_query = st.text_input(
-        "Enter search topic:",
-        placeholder="e.g., Python, Tesla, ChatGPT",
-        help="Search for tweets containing this keyword or phrase"
+
+    data_source = st.radio(
+        "Data source:",
+        options=["Twitter API", "CSV Upload"],
+        horizontal=True,
+        help="Use live API search or analyze an exported tweet CSV"
     )
-    
-    # Number of tweets to fetch
-    num_tweets = st.slider(
-        "Number of tweets:",
-        min_value=10,
-        max_value=100,
-        value=50,
-        step=10,
-        help="More tweets = better analysis but slower"
-    )
-    
-    # Search button
-    search_button = st.button("🔍 Search & Analyze", type="primary", use_container_width=True)
+
+    search_query = ""
+    num_tweets = 50
+    uploaded_csv = None
+    csv_label = ""
+
+    if data_source == "Twitter API":
+        # Search query input
+        search_query = st.text_input(
+            "Enter search topic:",
+            placeholder="e.g., Python, Tesla, ChatGPT",
+            help="Search for tweets containing this keyword or phrase"
+        )
+
+        # Number of tweets to fetch
+        num_tweets = st.slider(
+            "Number of tweets:",
+            min_value=10,
+            max_value=100,
+            value=50,
+            step=10,
+            help="More tweets = better analysis but slower"
+        )
+
+        # Search button
+        search_button = st.button("🔍 Search & Analyze", type="primary", use_container_width=True)
+    else:
+        uploaded_csv = st.file_uploader(
+            "Upload tweet CSV:",
+            type=["csv"],
+            help="Accepts exports with text, tweet_text, full_text, or content columns"
+        )
+        csv_label = st.text_input(
+            "Dataset label:",
+            value="uploaded-tweets",
+            help="Saved with imported rows for later database lookups"
+        )
+        search_button = st.button("📤 Import & Analyze", type="primary", use_container_width=True)
     
     st.divider()
     
@@ -110,7 +142,9 @@ with st.sidebar:
         )
 
 # Main content area
-if search_button and search_query:
+if search_button and data_source == "Twitter API" and search_query:
+    twitter_client = init_twitter_client()
+
     if twitter_client is None:
         st.error("❌ Twitter client not initialized. Please check your Bearer Token in .streamlit/secrets.toml")
     else:
@@ -128,10 +162,32 @@ if search_button and search_query:
                     tweets_df = sentiment_analyzer.analyze_tweets(tweets_df)
                     st.session_state.tweets_df = tweets_df
                     st.session_state.analysis_done = True
+                    st.session_state.source_label = search_query
                 
                 # Save to database
                 saved_count = database.save_tweets(tweets_df, search_query)
                 st.success(f"💾 Saved {saved_count} tweets to database")
+elif search_button and data_source == "CSV Upload":
+    if uploaded_csv is None:
+        st.error("Please upload a CSV file first.")
+    else:
+        with st.spinner("Importing and analyzing CSV tweets..."):
+            try:
+                tweets_df = normalize_tweet_csv(uploaded_csv)
+            except ValueError as error:
+                st.error(str(error))
+                tweets_df = pd.DataFrame()
+
+            if tweets_df.empty:
+                st.warning("No tweet text rows found in the uploaded CSV.")
+            else:
+                tweets_df = sentiment_analyzer.analyze_tweets(tweets_df)
+                st.session_state.tweets_df = tweets_df
+                st.session_state.analysis_done = True
+                st.session_state.source_label = csv_label or "uploaded-tweets"
+
+                saved_count = database.save_tweets(tweets_df, st.session_state.source_label)
+                st.success(f"Imported, analyzed, and saved {saved_count} tweets.")
 
 # Display results if analysis is done
 if st.session_state.analysis_done and not st.session_state.tweets_df.empty:
@@ -364,7 +420,7 @@ if st.session_state.analysis_done and not st.session_state.tweets_df.empty:
             st.download_button(
                 label="Download",
                 data=csv,
-                file_name=f"tweets_{search_query}_{datetime.now().strftime('%Y%m%d_%H%M%S')}.csv",
+                file_name=f"tweets_{st.session_state.source_label}_{datetime.now().strftime('%Y%m%d_%H%M%S')}.csv",
                 mime="text/csv"
             )
     

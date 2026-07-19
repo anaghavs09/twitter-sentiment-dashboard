@@ -8,6 +8,28 @@ import pandas as pd
 from datetime import datetime
 import os
 
+
+TWEET_COLUMNS = [
+    'id',
+    'text',
+    'created_at',
+    'author_id',
+    'author_name',
+    'author_username',
+    'retweet_count',
+    'like_count',
+    'reply_count',
+    'language',
+    'sentiment_compound',
+    'sentiment_positive',
+    'sentiment_negative',
+    'sentiment_neutral',
+    'sentiment_label',
+    'search_query',
+    'fetched_at',
+]
+
+
 class TweetDatabase:
     """SQLite database for storing and retrieving tweets"""
     
@@ -73,9 +95,27 @@ class TweetDatabase:
         df['search_query'] = search_query
         df['fetched_at'] = datetime.now()
         
-        # Save to database (replace if tweet ID already exists)
-        df.to_sql('tweets', self.conn, if_exists='append', index=False)
-        
+        placeholders = ', '.join('?' for _ in TWEET_COLUMNS)
+        update_columns = [column for column in TWEET_COLUMNS if column != 'id']
+        assignments = ', '.join(
+            f'{column} = excluded.{column}'
+            for column in update_columns
+        )
+        rows = [
+            tuple(_sqlite_value(value) for value in row)
+            for row in df[TWEET_COLUMNS].itertuples(index=False, name=None)
+        ]
+
+        self.conn.executemany(
+            f'''
+                INSERT INTO tweets ({', '.join(TWEET_COLUMNS)})
+                VALUES ({placeholders})
+                ON CONFLICT(id) DO UPDATE SET {assignments}
+            ''',
+            rows,
+        )
+        self.conn.commit()
+
         return len(df)
     
     def get_tweets_by_query(self, search_query, limit=None):
@@ -206,6 +246,16 @@ class TweetDatabase:
     def close(self):
         """Close database connection"""
         self.conn.close()
+
+
+def _sqlite_value(value):
+    if pd.isna(value):
+        return None
+    if isinstance(value, (datetime, pd.Timestamp)):
+        return value.isoformat()
+    if hasattr(value, 'item'):
+        return value.item()
+    return value
 
 
 # Test the database

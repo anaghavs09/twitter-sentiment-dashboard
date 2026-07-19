@@ -37,6 +37,8 @@ Thumbs.db
 # Test files
 test_*.py
 *_test.py
+!tests/
+!tests/test_*.py
 
 # Logs
 *.log
